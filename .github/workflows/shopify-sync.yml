@@ -1,14 +1,19 @@
 name: Shopify Catalog Sync to Supabase
 
 on:
-  # Asia/Bangkok 21:07. Set ENABLE_CRON=true to run scheduled jobs.
-  schedule:
-    - cron: "7 14 * * *"
+  # cron-job.org dispatches on main, Asia/Bangkok 21:07.
   workflow_dispatch: # Allows one-click manual execution from GitHub Actions
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopify-sync
+  cancel-in-progress: false
 
 jobs:
   sync:
-    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_CRON == 'true'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     name: Sync Shopify Products to Supabase
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -16,6 +21,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -37,4 +44,8 @@ jobs:
           SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET || secrets.CLIENT_SECRET }}
           PYTHONPATH: apps/api
         run: |
-          python -m app.services.shopify_sync --no-json
+          if ! python -m app.services.shopify_sync --no-json >/dev/null 2>&1; then
+            echo "::error::Sync failed. Check credentials, source availability and destination access."
+            exit 1
+          fi
+          echo "Sync command completed."
